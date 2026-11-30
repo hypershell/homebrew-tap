@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Upload bottles from ./*.bottle.json to their GitHub release under the name Homebrew fetches.
+
+`brew bottle` writes NAME--VERSION.TAG.bottle.tar.gz (local_filename) but the formula downloads
+NAME-VERSION.TAG.bottle.tar.gz (filename, URL-encoded, so `@` reads `%40`) from root_url. This
+copies each bottle to its decoded download name, uploads it with `gh release upload --clobber` to
+the release that root_url names (as `brew pr-upload` would), then checks that the URL the formula
+fetches resolves.
+
+Usage: bin/upload-bottles [--dry-run]
+"""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+from urllib.parse import unquote
+
+ROOT_URL = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+)/releases/download/([^/]+)/?$")
+
+
+def resolves(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=30) as response:
+            return response.status == 200
+    except OSError:
+        return False
+
+
+def main() -> int:
+    dry_run = "--dry-run" in sys.argv[1:]
+    manifests = sorted(Path.cwd().glob("*.bottle.json"))
+    if not manifests:
+        print("upload-bottles: no *.bottle.json in the current directory", file=sys.stderr)
+        return 1
+    failed = []
+    with tempfile.TemporaryDirectory() as staging:
+        for manifest in manifests:
+            for formula, entry in json.loads(manifest.read_text()).items():
+                bottle = entry["bottle"]
+                root_url = bottle["root_url"].rstrip("/")
+                match = ROOT_URL.match(root_url)
+                if not match:
+                    print(f"upload-bottles: {formula}: root_url is not a GitHub release: {root_url}",
+                          file=sys.stderr)
+                    return 1
+                owner, repo, tag = match.groups()
+                for bottle_tag, info in bottle["tags"].items():
+                    local = Path(info["local_filename"])
+                    remote = Path(staging) / unquote(info["filename"])
+                    url = f"{root_url}/{info['filename']}"
+                    if not local.is_file():
+                        print(f"upload-bottles: missing {local}", file=sys.stderr)
+                        return 1
+                    print(f"{formula} {bottle_tag}: {local.name} -> {owner}/{repo} {tag} as {remote.name}")
+                    if dry_run:
+                        print(f"  formula fetches {url}")
+                        continue
+                    shutil.copyfile(local, remote)
+                    subprocess.run(["gh", "release", "upload", tag, str(remote), "--clobber",
+                                    "-R", f"{owner}/{repo}"], check=True)
+                    if resolves(url):
+                        print(f"  ok {url}")
+                    else:
+                        print(f"  FAILED: {url} does not resolve", file=sys.stderr)
+                        failed.append(url)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

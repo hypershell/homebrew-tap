@@ -7,61 +7,104 @@ This is a [Homebrew][homebrew] [tap][tap] for [HyperShell][hypershell].
 [tap]: https://docs.brew.sh/Taps.html
 [hypershell]: https://github.com/hypershell/hypershell
 
-
-Deployment Notes
-----------------
-
-Create a temporary working directory.
-
 ```
-$ mkdir -p /tmp/build/hypershell
-$ cd /tmp/build/hypershell
+brew install hypershell/tap/hypershell          # latest stable (default)
+brew install hypershell/tap/hypershell@2.8      # previous stable series
+brew install hypershell/tap/hypershell@2.10     # pre-release series
 ```
 
-Create a local virtual environment using the correct Python interpreter
-from HomeBrew.
+Use the fully qualified name. Homebrew 7 refuses formulae from third-party taps
+until they are trusted, and installing by full name trusts that formula. A bare
+`brew install hypershell` after `brew tap hypershell/tap` fails until you run
+`brew trust hypershell/tap`.
+
+The versioned formulae are keg-only so they never shadow the default. To put one
+on your `PATH`, along with its man pages and shell completions:
 
 ```
-$ /opt/homebrew/bin/python3.13 -m venv ./libexec
-$ source libexec/bin/activate
+brew unlink hypershell
+brew link --force hypershell@2.10
 ```
 
-Install the latest hypershell (just published) into the environment
-with the postgres extra and record all dependencies.
-Use `poet` to generate the resource definitions and copy to clipboard.
+Every formula includes PostgreSQL support (pure-Python `psycopg` against
+Homebrew's `libpq`), the `uuid7`, `cron` and `zstd` extras, man pages for `hs`,
+`hsx` and `hyper-shell`, and bash and zsh completions.
+
+
+Formulae
+--------
+
+| File                         | Series   | Role                         |
+|------------------------------|----------|------------------------------|
+| `Formula/hypershell.rb`      | 2.9.x    | default, latest stable       |
+| `Formula/hypershell@2.8.rb`  | 2.8.x    | previous stable, keg-only    |
+| `Formula/hypershell@2.10.rb` | 2.10.0aN | pre-release, keg-only        |
+
+When a series is promoted (say 2.10.0 final), copy `hypershell.rb` to
+`hypershell@2.9.rb` (class `HypershellAT29`, add `keg_only :versioned_formula`
+and a 2.9 livecheck regex), point `hypershell.rb` at 2.10.0, and remove
+`hypershell@2.10.rb`, or keep it for the next pre-release.
+
+
+Release procedure (macOS, Apple silicon)
+----------------------------------------
+
+Run this after the version is on PyPI. Replace `X.Y.Z` with the version and
+`FORMULA` with `hypershell`, `hypershell@2.8` or `hypershell@2.10`.
+
+Tap this repository from your clone, so edits land in the clone:
 
 ```
-pip install 'hypershell[postgres]' homebrew-pypi-poet
-poet --resources 'hypershell[postgres]' | pbcopy
+brew tap hypershell/tap ~/Software/github.com/hypershell/homebrew-tap   # once
+brew trust hypershell/tap                                                # once
 ```
 
-Edit the formula (partially).
+1. Point the formula at the new sdist. `brew bump-formula-pr` can do this, or
+   edit `url` and `sha256` by hand (the sdist URL and hash are on the PyPI
+   "Download files" page).
 
-1. Replace resource list (delete hypershell resource and anything unnecessary).
-2. Modify any reference to the previous version number.
-3. Update the link and sha256 for the .tar.gz from GitHub.
+2. Regenerate the Python resources. This replaces `poet`; the
+   `pypi_packages` stanza in each formula holds the extras and exclusions.
 
-```
-$ brew edit hypershell
-$ brew uninstall hypershell
-$ brew install --build-bottle hypershell
-$ brew bottle hypershell
-```
+   ```
+   brew update-python-resources --ignore-main-package-cooldown hypershell/tap/FORMULA
+   ```
 
-The output includes a snippet to update the formula file with.
-The created file needs to be uploaded to the corresponding release page on GitHub.
-Edit the formula one more time.
+3. Build, test, and audit.
 
-```
-$ brew edit hypershell
-```
+   ```
+   brew install --build-bottle hypershell/tap/FORMULA
+   brew test hypershell/tap/FORMULA
+   brew audit --strict hypershell/tap/FORMULA
+   ```
 
-Update the installation and copy back to this repository.
-Commit and push the update to make live for everyone else.
+4. Bottle against the release's download URL.
 
-```
-$ cp /opt/homebrew/Library/Taps/hypershell/homebrew-tap/Formula/hypershell.rb Formula/hypershell.rb
-$ git add --all && git commit -S -m "Update version X"
-$ git push origin main
-```
+   ```
+   brew bottle --json --root-url=https://github.com/hypershell/hypershell/releases/download/X.Y.Z hypershell/tap/FORMULA
+   brew bottle --merge --write --no-commit ./*.bottle.json
+   ```
 
+5. Upload the bottle under the name Homebrew downloads. `brew bottle` writes
+   `NAME--X.Y.Z.TAG.bottle.tar.gz` (two hyphens), but the formula fetches
+   `NAME-X.Y.Z.TAG.bottle.tar.gz` (one hyphen). The JSON file records both
+   names (`local_filename` and `filename`), so upload by the JSON:
+
+   ```
+   bin/upload-bottles --dry-run    # prints each local -> release/name mapping
+   bin/upload-bottles              # gh release upload --clobber, per bottle
+   ```
+
+   This is the step that used to need a manual rename.
+
+6. Commit and push.
+
+   ```
+   git add Formula && git commit -S -m "FORMULA X.Y.Z"
+   git push origin main
+   ```
+
+A bottle serves the macOS release it was built on and newer ones, never older
+ones. A bottle built on macOS 27 (`arm64_golden_gate`) leaves macOS 15 and 26
+users building from source, which works but pulls in Rust and takes minutes.
+Build on the oldest macOS you support, or let CI build one bottle per release.
