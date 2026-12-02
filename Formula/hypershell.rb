@@ -3,8 +3,8 @@ class Hypershell < Formula
 
   desc "Process shell commands over a distributed, asynchronous queue"
   homepage "https://hypershell.org"
-  url "https://files.pythonhosted.org/packages/59/03/8f4dcf6dd5392c22def4c1a82f63c430cb30b54b3f24b7d8ec543ad04539/hypershell-2.9.0.tar.gz"
-  sha256 "cf868e96b54b737dd88c78a03dedfe5ddb5496f3112b30e55d2eed134dc35b9e"
+  url "https://files.pythonhosted.org/packages/a6/d5/022d8044b57080b8f1154d42581c7d977d06bb591b35ffbbe9f353040cf9/hypershell-2.9.1.tar.gz"
+  sha256 "a383420e5e96e6c1507f5738863b3afb8db22b80109b4201c3eaf7040cb53793"
   license "Apache-2.0"
 
   livecheck do
@@ -13,8 +13,8 @@ class Hypershell < Formula
   end
 
   bottle do
-    root_url "https://github.com/hypershell/hypershell/releases/download/2.9.0"
-    sha256 cellar: :any, arm64_golden_gate: "987b274be6fe3e957de7f68413adcaff8e8c5899608e90ba2ae16cbf05f5e95c"
+    root_url "https://github.com/hypershell/hypershell/releases/download/2.9.1"
+    sha256 cellar: :any, arm64_golden_gate: "6257d683d3df48e2d95d1b981de33f55416879d17e7de0046bcf264d49ddbab7"
   end
 
   # `maturin` builds uuid-utils (the `uuid7` extra); `pkgconf` and `rust` are for bcrypt (via paramiko)
