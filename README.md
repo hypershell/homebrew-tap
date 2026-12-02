@@ -52,40 +52,61 @@ Release procedure (macOS, Apple silicon)
 Run this after the version is on PyPI. Replace `X.Y.Z` with the version and
 `FORMULA` with `hypershell`, `hypershell@2.8` or `hypershell@2.10`.
 
-Tap this repository from your clone, so edits land in the clone:
+Edit and commit in your own clone of this repository. Do not work in the copy
+Homebrew keeps under `$(brew --repository)/Library/Taps/hypershell/homebrew-tap`:
+`brew update` stashes uncommitted changes there and resets or rebases it onto
+the remote. `brew tap` always clones, even from a local path, so build and test
+from a scratch tap cloned from your clone, and copy the result back.
 
-```
-brew tap hypershell/tap ~/Software/github.com/hypershell/homebrew-tap   # once
-brew trust hypershell/tap                                                # once
-```
-
-1. Point the formula at the new sdist. `brew bump-formula-pr` can do this, or
-   edit `url` and `sha256` by hand (the sdist URL and hash are on the PyPI
-   "Download files" page).
-
-2. Regenerate the Python resources. This replaces `poet`; the
-   `pypi_packages` stanza in each formula holds the extras and exclusions.
+1. In your clone, point the formula at the new sdist (`url` and `sha256`; both
+   are on the PyPI "Download files" page) and commit, without pushing:
 
    ```
-   brew update-python-resources --ignore-main-package-cooldown hypershell/tap/FORMULA
+   git commit -S -am "FORMULA X.Y.Z"
    ```
 
-3. Build, test, and audit.
+2. Tap that commit under a scratch name, and trust it:
 
    ```
-   brew install --build-bottle hypershell/tap/FORMULA
-   brew test hypershell/tap/FORMULA
-   brew audit --strict hypershell/tap/FORMULA
+   brew tap hypershell/scratch ~/path/to/homebrew-tap
+   brew trust hypershell/scratch
    ```
 
-4. Bottle against the release's download URL.
+3. Regenerate the Python resources in the scratch tap. This replaces `poet`;
+   the `pypi_packages` stanza in each formula holds the extras and exclusions.
 
    ```
-   brew bottle --json --root-url=https://github.com/hypershell/hypershell/releases/download/X.Y.Z hypershell/tap/FORMULA
+   brew update-python-resources --ignore-main-package-cooldown hypershell/scratch/FORMULA
+   ```
+
+4. Build, test, and audit. An installed `hypershell/tap/FORMULA` has the same
+   name, so uninstall it first.
+
+   ```
+   brew uninstall hypershell/tap/FORMULA
+   brew install --build-bottle hypershell/scratch/FORMULA
+   brew test hypershell/scratch/FORMULA
+   brew audit --strict hypershell/scratch/FORMULA
+   ```
+
+5. Bottle against the release's download URL, and write the bottle block into
+   the scratch formula.
+
+   ```
+   brew bottle --json --root-url=https://github.com/hypershell/hypershell/releases/download/X.Y.Z hypershell/scratch/FORMULA
    brew bottle --merge --write --no-commit ./*.bottle.json
    ```
 
-5. Upload the bottle under the name Homebrew downloads. `brew bottle` writes
+6. Copy the formula back into your clone, amend the commit, and read the diff:
+   only `url`, `sha256`, the resources that changed, and the bottle block.
+
+   ```
+   cp "$(brew --repository hypershell/scratch)/Formula/FORMULA.rb" Formula/
+   git commit -S --amend --no-edit Formula/FORMULA.rb
+   git show --stat HEAD
+   ```
+
+7. Upload the bottle under the name Homebrew downloads. `brew bottle` writes
    `NAME--X.Y.Z.TAG.bottle.tar.gz` (two hyphens), but the formula fetches
    `NAME-X.Y.Z.TAG.bottle.tar.gz` (one hyphen). The JSON file records both
    names (`local_filename` and `filename`), so upload by the JSON:
@@ -95,13 +116,21 @@ brew trust hypershell/tap                                                # once
    bin/upload-bottles              # gh release upload --clobber, per bottle
    ```
 
-   This is the step that used to need a manual rename.
-
-6. Commit and push.
+8. Push your clone, so no formula points at a missing bottle:
 
    ```
-   git add Formula && git commit -S -m "FORMULA X.Y.Z"
    git push origin main
+   ```
+
+9. Drop the scratch tap, then refresh Homebrew's copy and check the bottle pours
+   from GitHub:
+
+   ```
+   brew uninstall hypershell/scratch/FORMULA
+   brew untap hypershell/scratch
+   brew update
+   brew install hypershell/tap/FORMULA
+   brew test hypershell/tap/FORMULA
    ```
 
 A bottle serves the macOS release it was built on and newer ones, never older
